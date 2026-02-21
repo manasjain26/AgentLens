@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AgentLens — Agent Profiler</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <style>
+    :root {
+      --bg-primary: #0a0e1a;
+      --bg-secondary: #111827;
+      --bg-card: #1a1f35;
+      --bg-card-hover: #222845;
+      --text-primary: #f0f4ff;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent-blue: #3b82f6;
+      --accent-purple: #8b5cf6;
+      --accent-cyan: #06b6d4;
+      --accent-green: #10b981;
+      --accent-amber: #f59e0b;
+      --accent-red: #ef4444;
+      --color-llm: #3b82f6;
+      --color-tool: #10b981;
+      --color-planning: #f59e0b;
+      --color-coordination: #8b5cf6;
+      --color-retry: #ef4444;
+      --color-error: #dc2626;
+      --color-idle: #475569;
+      --gradient-primary: linear-gradient(135deg, #3b82f6, #8b5cf6);
+      --gradient-glow: radial-gradient(ellipse at 50% 0%, rgba(59, 130, 246, 0.15) 0%, transparent 60%);
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 16px;
+      --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+      --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.5);
+      --shadow-glow: 0 0 20px rgba(59, 130, 246, 0.2);
+      --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+      --transition-base: 300ms cubic-bezier(0.4, 0, 0.2, 1)
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh
+    }
+
+    .app {
+      min-height: 100vh;
+      position: relative
+    }
+
+    .app::before {
+      content: '';
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 400px;
+      background: var(--gradient-glow);
+      pointer-events: none;
+      z-index: 0
+    }
+
+    .header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(10, 14, 26, 0.85);
+      backdrop-filter: blur(20px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      padding: 0 2rem
+    }
+
+    .header-inner {
+      max-width: 1440px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.25rem;
+      background: var(--gradient-primary);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      letter-spacing: -0.02em
+    }
+
+    .nav-tabs {
+      display: flex;
+      gap: 4px;
+      background: rgba(255, 255, 255, 0.04);
+      padding: 4px;
+      border-radius: var(--radius-md)
+    }
+
+    .nav-tab {
+      padding: 8px 16px;
+      border-radius: var(--radius-sm);
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: .85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: var(--transition-fast);
+      white-space: nowrap
+    }
+
+    .nav-tab:hover {
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.06)
+    }
+
+    .nav-tab.active {
+      color: #fff;
+      background: var(--accent-blue);
+      box-shadow: var(--shadow-glow)
+    }
+
+    .main {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 2rem;
+      position: relative;
+      z-index: 1
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: var(--radius-lg);
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+      transition: var(--transition-base)
+    }
+
+    .card:hover {
+      border-color: rgba(59, 130, 246, 0.15)
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 1.25rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06)
+    }
+
+    .card-title {
+      font-size: 1.1rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px
+    }
+
+    .card-subtitle {
+      font-family: var(--font-mono);
+      color: var(--text-secondary);
+      font-size: .85rem
+    }
+
+    .trace-selector {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 1rem;
+      margin-bottom: 2rem
+    }
+
+    .trace-card {
+      background: var(--bg-card);
+      border: 2px solid rgba(255, 255, 255, 0.06);
+      border-radius: var(--radius-lg);
+      padding: 1.25rem;
+      cursor: pointer;
+      transition: var(--transition-base);
+      position: relative;
+      overflow: hidden
+    }
+
+    .trace-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: var(--gradient-primary);
+      opacity: 0;
+      transition: var(--transition-fast)
+    }
+
+    .trace-card:hover {
+      border-color: rgba(59, 130, 246, 0.3);
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-lg)
+    }
+
+    .trace-card:hover::before,
+    .trace-card.selected::before {
+      opacity: 1
+    }
+
+    .trace-card.selected {
+      border-color: var(--accent-blue);
+      box-shadow: var(--shadow-glow)
+    }
+
+    .trace-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: .5rem
+    }
+
+    .badge {
+      padding: 3px 10px;
+      border-radius: 99px;
+      font-size: .7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .05em
+    }
+
+    .badge-aider {
+      background: rgba(59, 130, 246, 0.15);
+      color: var(--accent-blue)
+    }
+
+    .badge-swe-agent {
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--accent-green)
+    }
+
+    .badge-openhands {
+      background: rgba(139, 92, 246, 0.15);
+      color: var(--accent-purple)
+    }
+
+    .trace-task {
+      font-size: .9rem;
+      font-weight: 500;
+      margin-bottom: .5rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap
+    }
+
+    .trace-stats {
+      display: flex;
+      gap: 1rem;
+      flex-wrap: wrap;
+      font-size: .8rem;
+      color: var(--text-secondary)
+    }
+
+    .trace-stats .v {
+      font-weight: 600;
+      color: var(--text-primary);
+      font-family: var(--font-mono)
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block
+    }
+
+    .dot-ok {
+      background: var(--accent-green);
+      box-shadow: 0 0 8px var(--accent-green)
+    }
+
+    .dot-fail {
+      background: var(--accent-red);
+      box-shadow: 0 0 8px var(--accent-red)
+    }
+
+    .grid2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem
+    }
+
+    .breakdown-row {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      margin-bottom: .6rem
+    }
+
+    .breakdown-label {
+      width: 100px;
+      font-size: .8rem;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+      color: var(--text-secondary)
+    }
+
+    .bar-bg {
+      flex: 1;
+      height: 28px;
+      background: rgba(255, 255, 255, 0.04);
+      border-radius: var(--radius-sm);
+      overflow: hidden
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: var(--radius-sm);
+      transition: width .8s cubic-bezier(.4, 0, .2, 1);
+      display: flex;
+      align-items: center;
+      padding: 0 8px
+    }
+
+    .bar-fill.llm {
+      background: linear-gradient(90deg, var(--color-llm), #60a5fa)
+    }
+
+    .bar-fill.tool {
+      background: linear-gradient(90deg, var(--color-tool), #34d399)
+    }
+
+    .bar-fill.planning {
+      background: linear-gradient(90deg, var(--color-planning), #fbbf24)
+    }
+
+    .bar-fill.coordination {
+      background: linear-gradient(90deg, var(--color-coordination), #a78bfa)
+    }
+
+    .bar-fill.retry {
+      background: linear-gradient(90deg, var(--color-retry), #f87171)
+    }
+
+    .bar-fill.idle {
+      background: linear-gradient(90deg, var(--color-idle), #94a3b8)
+    }
+
+    .bar-val {
+      font-size: .75rem;
+      font-weight: 600;
+      font-family: var(--font-mono);
+      color: #fff;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, .5);
+      white-space: nowrap
+    }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+      gap: .75rem
+    }
+
+    .stat-item {
+      background: rgba(255, 255, 255, 0.03);
+      border-radius: var(--radius-md);
+      padding: .75rem;
+      text-align: center
+    }
+
+    .stat-val {
+      font-size: 1.3rem;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      background: var(--gradient-primary);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent
+    }
+
+    .stat-lbl {
+      font-size: .7rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+      text-transform: uppercase;
+      letter-spacing: .05em
+    }
+
+    .legend {
+      display: flex;
+      gap: 1rem;
+      flex-wrap: wrap;
+      margin: .75rem 0
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: .75rem;
+      color: var(--text-secondary)
+    }
+
+    .legend-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px
+    }
+
+    .timeline-event {
+      display: flex;
+      align-items: center;
+      gap: .5rem;
+      margin-bottom: 6px;
+      font-size: .8rem
+    }
+
+    .tl-label {
+      width: 180px;
+      text-align: right;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--text-secondary);
+      font-size: .73rem
+    }
+
+    .tl-bar-area {
+      flex: 1;
+      position: relative;
+      height: 22px
+    }
+
+    .tl-bar {
+      position: absolute;
+      height: 100%;
+      border-radius: 4px;
+      cursor: pointer;
+      min-width: 2px;
+      transition: opacity var(--transition-fast)
+    }
+
+    .tl-bar:hover {
+      opacity: .85;
+      box-shadow: 0 0 10px rgba(255, 255, 255, .2)
+    }
+
+    .tl-dur {
+      font-family: var(--font-mono);
+      font-size: .7rem;
+      color: var(--text-muted);
+      width: 70px
+    }
+
+    .bn-item {
+      background: rgba(255, 255, 255, 0.03);
+      border-radius: var(--radius-md);
+      padding: 1rem 1.25rem;
+      border-left: 3px solid transparent;
+      margin-bottom: .6rem;
+      transition: var(--transition-fast)
+    }
+
+    .bn-item:hover {
+      background: rgba(255, 255, 255, 0.05)
+    }
+
+    .bn-item.high {
+      border-left-color: var(--accent-red)
+    }
+
+    .bn-item.medium {
+      border-left-color: var(--accent-amber)
+    }
+
+    .bn-item.low {
+      border-left-color: var(--accent-green)
+    }
+
+    .bn-head {
+      display: flex;
+      align-items: center;
+      gap: .5rem;
+      margin-bottom: .4rem
+    }
+
+    .sev {
+      font-size: .65rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 2px 8px;
+      border-radius: 4px;
+      letter-spacing: .05em
+    }
+
+    .sev-high {
+      background: rgba(239, 68, 68, .15);
+      color: var(--accent-red)
+    }
+
+    .sev-medium {
+      background: rgba(245, 158, 11, .15);
+      color: var(--accent-amber)
+    }
+
+    .sev-low {
+      background: rgba(16, 185, 129, .15);
+      color: var(--accent-green)
+    }
+
+    .bn-desc {
+      font-size: .85rem;
+      font-weight: 500
+    }
+
+    .bn-sug {
+      font-size: .8rem;
+      color: var(--text-secondary);
+      margin-top: .25rem
+    }
+
+    .graph-box {
+      width: 100%;
+      min-height: 500px;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background: rgba(0, 0, 0, .2)
+    }
+
+    .graph-box svg {
+      width: 100%;
+      height: 100%
+    }
+
+    .compare-checks {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .75rem;
+      margin-bottom: 1rem
+    }
+
+    .cmp-chk {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      background: var(--bg-card);
+      border: 1px solid rgba(255, 255, 255, .08);
+      border-radius: var(--radius-md);
+      cursor: pointer;
+      font-size: .85rem;
+      transition: var(--transition-fast)
+    }
+
+    .cmp-chk:hover {
+      border-color: rgba(59, 130, 246, .3)
+    }
+
+    .cmp-chk.sel {
+      border-color: var(--accent-blue);
+      background: rgba(59, 130, 246, .08)
+    }
+
+    .cmp-chk input {
+      accent-color: var(--accent-blue)
+    }
+
+    table.cmp {
+      width: 100%;
+      border-collapse: collapse
+    }
+
+    table.cmp th,
+    table.cmp td {
+      padding: .65rem 1rem;
+      text-align: left;
+      border-bottom: 1px solid rgba(255, 255, 255, .06)
+    }
+
+    table.cmp th {
+      color: var(--text-muted);
+      font-size: .7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .05em
+    }
+
+    table.cmp td {
+      font-family: var(--font-mono);
+      font-size: .85rem
+    }
+
+    table.cmp tr:hover td {
+      background: rgba(255, 255, 255, .02)
+    }
+
+    .empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 4rem 2rem;
+      text-align: center;
+      color: var(--text-secondary)
+    }
+
+    .loading {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: .5rem;
+      padding: 2rem;
+      color: var(--text-secondary)
+    }
+
+    .spinner {
+      width: 20px;
+      height: 20px;
+      border: 2px solid rgba(255, 255, 255, .1);
+      border-top-color: var(--accent-blue);
+      border-radius: 50%;
+      animation: spin .8s linear infinite
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg)
+      }
+    }
+
+    .btn {
+      padding: 8px 18px;
+      border-radius: var(--radius-sm);
+      border: none;
+      background: var(--accent-blue);
+      color: #fff;
+      font-family: var(--font-sans);
+      font-size: .85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: var(--transition-fast)
+    }
+
+    .btn:hover {
+      background: #2563eb
+    }
+
+    .btn:disabled {
+      opacity: .5;
+      cursor: not-allowed
+    }
+
+    @media(max-width:768px) {
+      .grid2 {
+        grid-template-columns: 1fr
+      }
+
+      .header-inner {
+        flex-direction: column;
+        height: auto;
+        padding: 1rem 0;
+        gap: 1rem
+      }
+
+      .trace-selector {
+        grid-template-columns: 1fr
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="app"></div>
+  <script>
+    const API = '/api';
+    const TYPE_COLORS = { llm_call: '#3b82f6', tool_call: '#10b981', planning: '#f59e0b', coordination: '#8b5cf6', retry: '#ef4444', error: '#dc2626', user_input: '#06b6d4' };
+    const CAT_COLORS = { llm: '#3b82f6', tool: '#10b981', planning: '#f59e0b', coordination: '#8b5cf6', retry: '#ef4444', idle: '#475569' };
+
+    let state = { tab: 'overview', traces: [], selected: null, data: {}, compareSelected: [], compareResult: null };
+
+    async function fetchJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.json(); }
+    function fmt(ms) { return ms > 1000 ? (ms / 1000).toFixed(1) + 's' : ms.toFixed(0) + 'ms'; }
+    function h(tag, attrs, children) {
+      const el = document.createElement(tag);
+      if (attrs) Object.entries(attrs).forEach(([k, v]) => {
+        if (k === 'class') el.className = v;
+        else if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
+        else if (k === 'html') el.innerHTML = v;
+        else if (k === 'style') el.style.cssText = v;
+        else el.setAttribute(k, v);
+      });
+      if (typeof children === 'string') el.textContent = children;
+      else if (Array.isArray(children)) children.forEach(c => { if (c) el.appendChild(c); });
+      return el;
+    }
+
+    function render() {
+      const root = document.getElementById('app'); root.innerHTML = ''; root.className = 'app';
+      root.appendChild(renderHeader());
+      const main = h('main', { class: 'main' });
+      main.appendChild(renderTraceSelector());
+      if (state.tab === 'overview') main.appendChild(renderOverview());
+      else if (state.tab === 'timeline') main.appendChild(renderTimeline());
+      else if (state.tab === 'graph') main.appendChild(renderGraph());
+      else if (state.tab === 'bottlenecks') main.appendChild(renderBottlenecks());
+      else if (state.tab === 'compare') main.appendChild(renderCompare());
+      root.appendChild(main);
+    }
+
+    function renderHeader() {
+      const tabs = [['overview', '📊 Overview'], ['timeline', '⏱️ Timeline'], ['graph', '🔀 Exec Graph'], ['bottlenecks', '🚨 Bottlenecks'], ['compare', '⚖️ Compare']];
+      return h('header', { class: 'header' }, [h('div', { class: 'header-inner' }, [
+        h('div', { class: 'logo', html: '🔍 AgentLens' }),
+        h('nav', { class: 'nav-tabs' }, tabs.map(([id, label]) => h('button', { class: 'nav-tab' + (state.tab === id ? ' active' : ''), onClick: () => { state.tab = id; render(); } }, label)))
+      ])]);
+    }
+
+    function renderTraceSelector() {
+      if (!state.traces.length) return h('div', { class: 'empty', html: '<div style="font-size:3rem">📭</div><h3>No Traces</h3><p>Run <code>agentlens demo</code></p>' });
+      const grid = h('div', { class: 'trace-selector' });
+      state.traces.forEach(t => {
+        grid.appendChild(h('div', { class: 'trace-card' + (state.selected === t.filename ? ' selected' : ''), onClick: () => selectTrace(t.filename) }, [
+          h('div', { class: 'trace-card-head' }, [h('span', { class: 'badge badge-' + t.framework }, t.framework), h('span', { class: 'dot ' + (t.success ? 'dot-ok' : 'dot-fail') })]),
+          h('div', { class: 'trace-task' }, t.task),
+          h('div', { class: 'trace-stats', html: `⏱️ <span class="v">${(t.total_duration_ms / 1000).toFixed(1)}s</span> &nbsp; 🔗 <span class="v">${t.total_events}</span> events &nbsp; 🪙 <span class="v">${t.total_tokens.toLocaleString()}</span> tok` + (t.estimated_cost_usd > 0 ? ` &nbsp; 💲 <span class="v">$${t.estimated_cost_usd.toFixed(3)}</span>` : '') })
+        ]));
+      });
+      return grid;
+    }
+
+    function renderOverview() {
+      const { breakdown: bd, stats: st } = state.data;
+      const wrap = h('div', { class: 'grid2' });
+      if (bd) {
+        const card = h('div', { class: 'card' });
+        card.appendChild(h('div', { class: 'card-header' }, [h('span', { class: 'card-title' }, '📊 Time Breakdown'), h('span', { class: 'card-subtitle' }, 'Total: ' + fmt(bd.total_ms))]));
+        Object.entries(bd.categories).filter(([_, v]) => v.ms > 0).forEach(([cat, v]) => {
+          card.appendChild(h('div', { class: 'breakdown-row' }, [
+            h('span', { class: 'breakdown-label' }, cat),
+            h('div', { class: 'bar-bg' }, [h('div', { class: 'bar-fill ' + cat, style: 'width:' + Math.max(v.pct, 2) + '%' }, v.pct > 8 ? [h('span', { class: 'bar-val' }, v.pct.toFixed(1) + '%')] : [])]),
+            h('span', { class: 'card-subtitle', style: 'width:80px;text-align:right' }, fmt(v.ms))
+          ]));
+        });
+        const leg = h('div', { class: 'legend' });
+        Object.entries(CAT_COLORS).forEach(([k, c]) => leg.appendChild(h('span', { class: 'legend-item' }, [h('span', { class: 'legend-dot', style: 'background:' + c }), document.createTextNode(k)])));
+        card.appendChild(leg); wrap.appendChild(card);
+      }
+      if (st) {
+        const card = h('div', { class: 'card' });
+        card.appendChild(h('div', { class: 'card-header' }, [h('span', { class: 'card-title' }, '📈 Latency Statistics')]));
+        const sg = h('div', { class: 'stat-grid' });
+        [['Duration', st.latency.total_duration_s.toFixed(1) + 's'], ['Mean Event', st.latency.mean_event_ms.toFixed(0) + 'ms'], ['P95 Event', st.latency.p95_event_ms.toFixed(0) + 'ms'],
+        ['Mean LLM', st.llm_latency.mean_ms.toFixed(0) + 'ms'], ['P95 LLM', st.llm_latency.p95_ms.toFixed(0) + 'ms'], ['Mean Tool', st.tool_latency.mean_ms.toFixed(0) + 'ms'],
+        ['Tok/Event', st.tokens.per_event.toFixed(0)], ['In/Out', st.tokens.input_output_ratio.toFixed(1) + 'x']]
+          .forEach(([l, v]) => sg.appendChild(h('div', { class: 'stat-item' }, [h('div', { class: 'stat-val' }, v), h('div', { class: 'stat-lbl' }, l)])));
+        card.appendChild(sg); wrap.appendChild(card);
+      }
+      return wrap;
+    }
+
+    function renderTimeline() {
+      const tl = state.data.timeline;
+      if (!tl || !tl.events || !tl.events.length) return h('div', { class: 'loading', html: '<div class="spinner"></div> Loading...' });
+      const events = tl.events; const minT = Math.min(...events.map(e => e.start_time)); const maxT = Math.max(...events.map(e => e.end_time)); const span = maxT - minT;
+      const card = h('div', { class: 'card' });
+      card.appendChild(h('div', { class: 'card-header' }, [h('span', { class: 'card-title' }, '⏱️ Execution Timeline'), h('span', { class: 'card-subtitle' }, span.toFixed(1) + 's total')]));
+      const leg = h('div', { class: 'legend' });
+      Object.entries(TYPE_COLORS).forEach(([k, c]) => leg.appendChild(h('span', { class: 'legend-item' }, [h('span', { class: 'legend-dot', style: 'background:' + c }), document.createTextNode(k.replace('_', ' '))])));
+      card.appendChild(leg);
+      events.forEach(ev => {
+        const left = ((ev.start_time - minT) / span) * 100; const width = Math.max(((ev.end_time - ev.start_time) / span) * 100, 0.5);
+        card.appendChild(h('div', { class: 'timeline-event' }, [
+          h('div', { class: 'tl-label', title: ev.name }, ev.name),
+          h('div', { class: 'tl-bar-area' }, [h('div', { class: 'tl-bar', style: `left:${left}%;width:${width}%;background:${TYPE_COLORS[ev.type] || '#475569'}`, title: `${ev.name}\n${fmt(ev.duration_ms)}` })]),
+          h('div', { class: 'tl-dur' }, fmt(ev.duration_ms))
+        ]));
+      });
+      return card;
+    }
+
+    function renderGraph() {
+      const g = state.data.graph;
+      if (!g || !g.nodes || !g.nodes.length) return h('div', { class: 'loading', html: '<div class="spinner"></div> Loading...' });
+      const card = h('div', { class: 'card' });
+      card.appendChild(h('div', { class: 'card-header' }, [h('span', { class: 'card-title' }, '🔀 Execution Graph')]));
+      const leg = h('div', { class: 'legend' });
+      Object.entries(TYPE_COLORS).forEach(([k, c]) => leg.appendChild(h('span', { class: 'legend-item' }, [h('span', { class: 'legend-dot', style: 'background:' + c }), document.createTextNode(k.replace('_', ' '))])));
+      card.appendChild(leg);
+      const box = h('div', { class: 'graph-box' }); card.appendChild(box);
+      setTimeout(() => {
+        const width = box.clientWidth; const height = Math.max(500, g.nodes.length * 55);
+        const svg = d3.select(box).append('svg').attr('width', width).attr('height', height);
+        svg.append('defs').append('marker').attr('id', 'arrow').attr('viewBox', '0 0 10 10').attr('refX', 18).attr('refY', 5).attr('markerWidth', 6).attr('markerHeight', 6).attr('orient', 'auto').append('path').attr('d', 'M 0 0 L 10 5 L 0 10 z').attr('fill', 'rgba(255,255,255,0.25)');
+        const yStep = height / (g.nodes.length + 1);
+        g.nodes.forEach((n, i) => { n.x = width / 2; n.y = yStep * (i + 1); n.vx = 0; n.vy = 0; });
+        const validLinks = g.edges.map(e => ({ source: g.nodes.findIndex(n => n.id === e.source), target: g.nodes.findIndex(n => n.id === e.target) })).filter(l => l.source >= 0 && l.target >= 0);
+        const linkG = svg.append('g');
+        const linkEls = linkG.selectAll('path').data(validLinks).enter().append('path').attr('stroke', 'rgba(255,255,255,0.15)').attr('stroke-width', 1.5).attr('fill', 'none').attr('marker-end', 'url(#arrow)');
+        const maxDur = Math.max(...g.nodes.map(n => n.duration_ms));
+        const nodeG = svg.selectAll('.gn').data(g.nodes).enter().append('g');
+        nodeG.append('circle').attr('r', d => Math.max(8, Math.min(22, (d.duration_ms / maxDur) * 22))).attr('fill', d => TYPE_COLORS[d.type] || '#475569').attr('stroke', 'rgba(255,255,255,0.2)').attr('stroke-width', 2).style('cursor', 'pointer').append('title').text(d => `${d.label}\n${fmt(d.duration_ms)}${d.tokens ? ' | ' + d.tokens + ' tokens' : ''}${d.tool ? ' | ' + d.tool : ''}`);
+        nodeG.append('text').attr('x', 28).attr('y', 4).text(d => `${d.label} (${fmt(d.duration_ms)})`).attr('fill', '#e2e8f0').attr('font-size', '11px').attr('font-family', 'Inter,sans-serif');
+        const sim = d3.forceSimulation(g.nodes).force('link', d3.forceLink(validLinks).distance(70).strength(0.5)).force('charge', d3.forceManyBody().strength(-180)).force('y', d3.forceY((d, i) => yStep * (i + 1)).strength(0.4)).force('x', d3.forceX(width / 2).strength(0.15)).on('tick', () => {
+          linkEls.attr('d', l => { const s = g.nodes[l.source], t = g.nodes[l.target]; return `M${s.x},${s.y} C${s.x},${(s.y + t.y) / 2} ${t.x},${(s.y + t.y) / 2} ${t.x},${t.y}`; });
+          nodeG.attr('transform', d => `translate(${d.x},${d.y})`);
+        });
+      }, 50);
+      return card;
+    }
+
+    function renderBottlenecks() {
+      const bn = state.data.bottlenecks;
+      if (!bn) return h('div', { class: 'loading', html: '<div class="spinner"></div> Loading...' });
+      const card = h('div', { class: 'card' });
+      card.appendChild(h('div', { class: 'card-header' }, [h('span', { class: 'card-title' }, '🚨 Bottleneck Report'), h('span', { class: 'card-subtitle' }, bn.bottlenecks.length + ' issues')]));
+      bn.bottlenecks.forEach(b => {
+        card.appendChild(h('div', { class: 'bn-item ' + b.severity }, [
+          h('div', { class: 'bn-head' }, [h('span', { class: 'sev sev-' + b.severity }, b.severity), h('span', { style: 'font-size:.7rem;color:var(--text-muted);font-family:var(--font-mono)' }, b.category)]),
+          h('div', { class: 'bn-desc' }, b.description),
+          h('div', { class: 'bn-sug', html: '💡 ' + b.suggestion })
+        ]));
+      });
+      return card;
+    }
+
+    function renderCompare() {
+      const wrap = h('div');
+      const selCard = h('div', { class: 'card' });
+      const btn = h('button', { class: 'btn', onClick: runCompare }, state.compareSelected.length < 2 ? 'Select 2+ traces' : 'Compare (' + state.compareSelected.length + ')');
+      if (state.compareSelected.length < 2) btn.disabled = true;
+      selCard.appendChild(h('div', { class: 'card-header' }, [h('span', { class: 'card-title' }, '⚖️ Select Traces'), btn]));
+      const checks = h('div', { class: 'compare-checks' });
+      state.traces.forEach(t => {
+        const sel = state.compareSelected.includes(t.filename);
+        checks.appendChild(h('label', {
+          class: 'cmp-chk' + (sel ? ' sel' : ''), onClick: () => {
+            if (sel) state.compareSelected = state.compareSelected.filter(f => f !== t.filename);
+            else state.compareSelected.push(t.filename);
+            render();
+          }
+        }, [h('input', Object.assign({ type: 'checkbox' }, sel ? { checked: 'checked' } : {})), h('span', { class: 'badge badge-' + t.framework }, t.framework), document.createTextNode(' ' + t.task.substring(0, 30) + '...')]));
+      });
+      selCard.appendChild(checks); wrap.appendChild(selCard);
+      const cr = state.compareResult;
+      if (cr) {
+        if (cr.deltas) {
+          const sc = h('div', { class: 'card' }); sc.appendChild(h('div', { class: 'card-header' }, [h('span', { class: 'card-title' }, '📊 Results')]));
+          const sg = h('div', { class: 'stat-grid' });
+          [['Faster', cr.deltas.faster_framework], ['Speed Δ', Math.abs(cr.deltas.duration_delta_pct) + '%'], ['Efficient', cr.deltas.more_efficient_framework], ['Token Δ', Math.abs(cr.deltas.tokens_delta).toLocaleString()]]
+            .forEach(([l, v]) => sg.appendChild(h('div', { class: 'stat-item' }, [h('div', { class: 'stat-val', style: 'font-size:1rem' }, String(v)), h('div', { class: 'stat-lbl' }, l)])));
+          sc.appendChild(sg); wrap.appendChild(sc);
+        }
+        const tc = h('div', { class: 'card' }); tc.appendChild(h('div', { class: 'card-header' }, [h('span', { class: 'card-title' }, '📋 Detailed Metrics')]));
+        const tbl = h('table', { class: 'cmp' }); const thead = h('thead'); const hrow = h('tr'); hrow.appendChild(h('th', null, 'Metric'));
+        cr.traces.forEach(t => hrow.appendChild(h('th', null, t.framework + ' (' + t.trace_id + ')')));
+        thead.appendChild(hrow); tbl.appendChild(thead);
+        const tbody = h('tbody');
+        [['Duration', t => fmt(t.total_duration_ms)], ['Events', t => t.total_events], ['LLM Calls', t => t.llm_call_count], ['Tool Calls', t => t.tool_call_count], ['Retries', t => t.retry_count],
+        ['Tokens', t => t.total_tokens.toLocaleString()], ['Cost', t => '$' + t.estimated_cost_usd.toFixed(3)],
+        ['LLM %', t => t.time_breakdown.categories.llm.pct + '%'], ['Tool %', t => t.time_breakdown.categories.tool.pct + '%'], ['Idle %', t => t.time_breakdown.categories.idle.pct + '%']]
+          .forEach(([label, getter]) => { const row = h('tr'); row.appendChild(h('td', { style: 'font-family:var(--font-sans);font-weight:500' }, label)); cr.traces.forEach(t => row.appendChild(h('td', null, String(getter(t))))); tbody.appendChild(row); });
+        tbl.appendChild(tbody); tc.appendChild(tbl); wrap.appendChild(tc);
+      }
+      return wrap;
+    }
+
+    async function runCompare() {
+      if (state.compareSelected.length < 2) return;
+      const r = await fetch(API + '/compare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(state.compareSelected) });
+      state.compareResult = await r.json(); render();
+    }
+
+    async function selectTrace(filename) {
+      state.selected = filename; render();
+      const [bd, st, tl, gr, bn] = await Promise.all([
+        fetchJSON(`${API}/traces/${filename}/time-breakdown`), fetchJSON(`${API}/traces/${filename}/stats`),
+        fetchJSON(`${API}/traces/${filename}/timeline`), fetchJSON(`${API}/traces/${filename}/graph`),
+        fetchJSON(`${API}/traces/${filename}/bottlenecks`)]);
+      state.data = { breakdown: bd, stats: st, timeline: tl, graph: gr, bottlenecks: bn }; render();
+    }
+
+    async function init() {
+      document.getElementById('app').className = 'app';
+      document.getElementById('app').innerHTML = '<div class="loading"><div class="spinner"></div> Loading AgentLens...</div>';
+      const data = await fetchJSON(API + '/traces'); state.traces = data.traces;
+      if (state.traces.length > 0) await selectTrace(state.traces[0].filename); else render();
+    }
+    init();
+  </script>
+</body>
+
+</html>
