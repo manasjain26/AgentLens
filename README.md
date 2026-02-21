@@ -9,7 +9,6 @@ AgentLens instruments coding agent executions (Aider, SWE-agent, OpenHands), cap
 ### 1. Install (using uv)
 
 ```bash
-cd "Course Project"
 uv venv && uv sync
 ```
 
